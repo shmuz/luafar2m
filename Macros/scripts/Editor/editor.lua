@@ -107,15 +107,25 @@ Macro {
   area="Editor"; key="CtrlShiftF2";
   action=function(data)
     local FilePath = editor.GetFileName()
-    local rel_path = FilePath:match(".*/repos/[^/]+/(.+)")
-    if rel_path == nil then
-      far.Message("File path doesn't contain \"/repos/\"", data.description)
-      return
+    local path = FilePath
+    local repo_path, rel_path
+    while true do
+      path = path:match("(.+)/")
+      if not path then
+        far.Message("This file isn't inside a Git repository", data.description)
+        return
+      end
+      local attr = win.GetFileAttr(path .. "/.git")
+      if attr and attr:find("d") then
+        repo_path = path
+        rel_path = string.sub(FilePath, #path + 2)
+        break
+      end
     end
     local FileNameExt = FilePath:match("[^/]*$")
     local tmpdir = far.InMyTemp("fareditor-diffs")
     local head_path = win.JoinPath(tmpdir, FileNameExt)
-    local gitshow = ( [[git show "HEAD:%s" > %s]] ):format(rel_path, head_path)
+    local gitshow = ( [[git -C "%s" show "HEAD:%s" > "%s"]] ):format(repo_path, rel_path, head_path)
     local meldcmd = ( [[meld "%s" "%s" &]] ):format(head_path, FilePath)
 
     win.CreateDir(tmpdir)
