@@ -1,7 +1,11 @@
+-- Started:                 <= 2016-01-19
+-- Minimal Far version:     3.0.3300
+-- First published:         2016-01-19 (https://forum.farmanager.com/viewtopic.php?f=15&t=10017)
+-- luacheck: globals python
 -- Cross-platform (Far 3 + far2m) file hash macro using Macros/modules/pyrunner.lua
--- Original Far 3 macro: 2016-01-19 (https://forum.farmanager.com/viewtopic.php?f=15&t=10017)
 
 local py = require("far2.pyrunner")
+local F = far.Flags
 
 local Config = {
   key          = "CtrlShiftF1"; -- key for calling this macro
@@ -157,10 +161,26 @@ local function select_hash_types(arr)
     end
   end
   Items[#Items + 1] = {tp="sep"; }
-  Items[#Items + 1] = {tp="butt"; text="OK",     default=1; centergroup=1; }
-  Items[#Items + 1] = {tp="butt"; text="Cancel", cancel=1;  centergroup=1; }
+  Items[#Items + 1] = {tp="butt"; text="&Run", default=1; centergroup=1; }
+  Items[#Items + 1] = {tp="butt"; text="&Clear"; name="clear"; centergroup=1; btnnoclose=1; }
+  Items[#Items + 1] = {tp="butt"; text="&Set";   name="set"; centergroup=1; btnnoclose=1; }
 
-  local out = sDialog.New(Items):Run()
+  local Dlg = sDialog.New(Items)
+  local Pos = Dlg:Indexes()
+
+  Items.proc = function(hDlg, msg, par1, par2)
+    if msg == F.DN_BTNCLICK then
+      if par1 == Pos.clear or par1 == Pos.set then
+        for i,v in ipairs(Items) do
+          if v.tp == "chbox" then
+            far.SendDlgMessage(hDlg, F.DM_SETCHECK, i, par1 == Pos.clear and 0 or 1)
+          end
+        end
+      end
+    end
+  end
+
+  local out = Dlg:Run()
   if out then
     local selected = {}
     for i = 1, #arr do
