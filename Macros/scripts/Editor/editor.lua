@@ -100,36 +100,3 @@ Macro {
   area="Editor"; key="CtrlG";
   action=function() Keys("AltF8") end;
 }
-
-Macro {
-  id="FA4A16BA-928D-43AE-B612-7EA9FEA61D45";
-  description="git diff from Editor";
-  area="Editor"; key="CtrlShiftF2";
-  action=function(data)
-    local FilePath = editor.GetFileName()
-    local path = FilePath
-    local repo_path, rel_path
-    while true do
-      path = path:match("(.+)/")
-      if not path then
-        far.Message("This file isn't inside a Git repository", data.description)
-        return
-      end
-      local attr = win.GetFileAttr(path .. "/.git")
-      if attr and attr:find("d") then
-        repo_path = path
-        rel_path = string.sub(FilePath, #path + 2)
-        break
-      end
-    end
-    local FileNameExt = FilePath:match("[^/]*$")
-    local tmpdir = far.InMyTemp("fareditor-diffs")
-    local head_path = win.JoinPath(tmpdir, FileNameExt)
-    local gitshow = ( [[git -C "%s" show "HEAD:%s" > "%s"]] ):format(repo_path, rel_path, head_path)
-    local meldcmd = ( [[meld "%s" "%s" &]] ):format(head_path, FilePath)
-
-    win.CreateDir(tmpdir)
-    os.execute(gitshow)
-    os.execute(meldcmd)
-  end
-}
