@@ -344,15 +344,15 @@ Event
     if event == F.VE_READ then
       mf.postmacro(
         function()
-          local xpanel = 0
           if actl.GetWindowType().Type == F.WTYPE_PANELS then
+            local xpanel = 0
             if panel.GetPanelInfo(nil, 0).PanelType == F.PTYPE_INFOPANEL then return end
             local type = panel.GetPanelInfo(nil, 1).PanelType
             if type == F.PTYPE_INFOPANEL then return end
             if type == F.PTYPE_QVIEWPANEL then xpanel = 1 end
             for ii = 0, 1 do panel.RedrawPanel(nil, ii) end
+            ShowImage(xpanel)
           end
-          ShowImage(xpanel)
         end)
     end
   end
