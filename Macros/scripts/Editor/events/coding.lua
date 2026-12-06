@@ -37,7 +37,7 @@ end
 local WrapGetString = osWindows and FarBuild < 3425 and
   function(Id, LineNum)
     local data = editor.GetString(Id, LineNum)
-    return data and data.StringText
+    if data then return data.StringText, data.StringEOL end
   end
   or editor.GetString
 
@@ -45,7 +45,7 @@ local function OnEnter()
   local conf = GetConfig()
   if conf then
     local info = editor.GetInfo()
-    local curline = WrapGetString(nil, info.CurLine, 3)
+    local curline, eol = WrapGetString(nil, info.CurLine, 3)
     local line1, line2 = curline:sub(1,info.CurPos-1), curline:sub(info.CurPos)
     local indent = curline:match("^%s*")
     if conf.pat:find(line1) then
@@ -54,7 +54,7 @@ local function OnEnter()
     editor.UndoRedo(nil, "EUR_BEGIN")
     editor.InsertString()
     editor.SetString(nil, info.CurLine,   line1:match("(.-)%s*$"))
-    editor.SetString(nil, info.CurLine+1, indent..line2:match("%s*(.-)%s*$"))
+    editor.SetString(nil, info.CurLine+1, indent..line2:match("%s*(.-)%s*$"), eol)
     editor.SetPosition(nil, info.CurLine+1, #indent+1)
     editor.Redraw()
     editor.UndoRedo(nil, "EUR_END")
