@@ -81,9 +81,57 @@ local function MaskGenerator (mask, skippath, casesens)
 end
 
 
+local function FindLineUtf16LE (chunk, _, start)
+  local bstart = (start - 1) * 2 + 1
+  local len = #chunk
+  if bstart > len then
+    return start, start - 1, "", ""
+  end
+  local pos = bstart
+  while true do
+    local p = string.find(chunk, "[\r\n]", pos)
+    if not p then
+      return start, math.floor(len / 2), string.sub(chunk, bstart), ""
+    end
+    if p % 2 == 1 and string.byte(chunk, p + 1) == 0 then
+      local line = string.sub(chunk, bstart, p - 1)
+      if string.byte(chunk, p) == 13 and string.byte(chunk, p + 2) == 10 and string.byte(chunk, p + 3) == 0 then
+        return start, (p + 3) / 2, line, "\13\0\10\0"
+      else
+        return start, (p + 1) / 2, line, string.sub(chunk, p, p + 1)
+      end
+    end
+    pos = p + 1
+  end
+end
+
+local function FindLineUtf16BE (chunk, _, start)
+  local bstart = (start - 1) * 2 + 1
+  local len = #chunk
+  if bstart > len then
+    return start, start - 1, "", ""
+  end
+  local pos = bstart + 1
+  while true do
+    local p = string.find(chunk, "[\r\n]", pos)
+    if not p then
+      return start, math.floor(len / 2), string.sub(chunk, bstart), ""
+    end
+    if p % 2 == 0 and string.byte(chunk, p - 1) == 0 then
+      local line = string.sub(chunk, bstart, p - 2)
+      if string.byte(chunk, p) == 13 and string.byte(chunk, p + 1) == 0 and string.byte(chunk, p + 2) == 10 then
+        return start, (p + 2) / 2, line, "\0\13\0\10"
+      else
+        return start, p / 2, line, string.sub(chunk, p - 1, p)
+      end
+    end
+    pos = p + 1
+  end
+end
+
 -- Lines iterator: returns a line at a time.
--- When codepage of the file is 1201 (UTF-16BE), the returned lines are encoded
--- in UTF-16LE but the returned EOLs are still in UTF-16BE. This is by design,
+-- When codepage of the file is 61201 (UTF-32BE), the returned lines are encoded
+-- in UTF-32LE but the returned EOLs are still in UTF-32BE. This is by design,
 -- to minimize number of conversions needed.
 -- //this function should move to some library//
 local function Lines (aFile, aCodePage, userbreak)
@@ -95,6 +143,12 @@ local function Lines (aFile, aCodePage, userbreak)
   if aCodePage == 61200 or aCodePage == 61201 then
     CHARSIZE, EMPTY, CR, LF, CRLF = 4, Utf32"", Utf32"\r", Utf32"\n", Utf32"\r\n"
     find = regex.findW
+  elseif aCodePage == 1200 then
+    CHARSIZE, EMPTY, CR, LF, CRLF = 2, "", "\13\0", "\10\0", "\13\0\10\0"
+    find = FindLineUtf16LE
+  elseif aCodePage == 1201 then
+    CHARSIZE, EMPTY, CR, LF, CRLF = 2, "", "\0\13", "\0\10", "\0\13\0\10"
+    find = FindLineUtf16BE
   else
     CHARSIZE, EMPTY, CR, LF, CRLF = 1, "", "\r", "\n", "\r\n"
     find = string.find
