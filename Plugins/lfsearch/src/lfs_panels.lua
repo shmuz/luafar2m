@@ -972,31 +972,27 @@ local function CollectAllItems (aData, tParams, fFileMask, fDirMask, fDirExMask,
     local isFile = itemInfo and not itemInfo.FileAttributes:find("d")
     ---------------------------------------------------------------------------
     if isFile then
-      if fFileMask(itemFullName) then
-        itemInfo.FullName = itemFullName
-        table.insert(fileList, itemInfo)
+      if not FileFilter or FileFilter:IsFileInFilter(itemInfo) then
+        if fFileMask(itemInfo.FileName) then
+          itemInfo.FullName = itemFullName
+          table.insert(fileList, itemInfo)
+        end
       end
-    else
-      if (area == "FromCurrFolder" or area == "OnlyCurrFolder") and bPlugin then
-        itemInfo.FullName = itemFullName
-        table.insert(fileList, itemInfo)
-      end
-      if not (area == "OnlyCurrFolder" and bPlugin) then
-        RecursiveSearch(itemFullName,
-          function(fdata, fullname)
-            if fdata == "display_state" then
-              return DisplayListState(#fileList, userbreak)
+    elseif not (area == "OnlyCurrFolder" and bPlugin) then
+      RecursiveSearch(itemFullName,
+        function(fdata, fullname)
+          if fdata == "display_state" then
+            return DisplayListState(#fileList, userbreak) and "break"
+          end
+          if not fdata.FileAttributes:find("d") then
+            local n = #fileList
+            fdata.FullName = fullname
+            table.insert(fileList, fdata)
+            if n % 10 == 0 then
+              if DisplayListState(n, userbreak) then return "break" end
             end
-            if not fdata.FileAttributes:find("d") then
-              local n = #fileList
-              fdata.FullName = fullname
-              table.insert(fileList, fdata)
-              if n % 10 == 0 then
-                if DisplayListState(n, userbreak) then return "break"; end
-              end
-            end
-          end, flags, FileFilter, fFileMask, fDirMask, fDirExMask, tRecurseGuard)
-      end
+          end
+        end, flags, FileFilter, fFileMask, fDirMask, fDirExMask, tRecurseGuard)
     end
     if userbreak.fullcancel then break end
   end
@@ -1008,26 +1004,41 @@ local function Replace_CreateOutputFile (fullname, numlines, codepage, bom, user
   local fOut, tmpname
   for k = 0,999 do
     local name = ("%s.%03d.tmp"):format(fullname, k)
-    if win.GetFileAttr(name) == nil then tmpname=name; break; end
+    if win.GetFileAttr(name) == nil then tmpname = name; break end
   end
   if tmpname ~= nil then
     if numlines <= 0 then
       fOut = win.OpenFile(tmpname, "w")
-      if bom then fOut:write(bom) end
+      if fOut and bom then
+        if not fOut:write(bom) then
+          fOut:close()
+          win.DeleteFile(tmpname)
+          return nil
+        end
+      end
     else
       local fIn = win.OpenFile(fullname, "r")
       if fIn then
         fOut = win.OpenFile(tmpname, "w")
         if fOut then
+          local ok = true
           if bom then
             fIn:seek("set", #bom)
-            fOut:write(bom)
+            ok = fOut:write(bom)
           end
-          for line, eol in Lines(fIn, codepage, userbreak) do
-            if codepage == 1201 then line = SwapEndian(line) end
-            fOut:write(line, eol)
-            numlines = numlines - 1
-            if numlines == 0 then break end
+          if ok then
+            for line, eol in Lines(fIn, codepage, userbreak) do
+              if codepage == 61201 then line = SwapEndian(line) end
+              ok = fOut:write(line, eol)
+              if not ok then break end
+              numlines = numlines - 1
+              if numlines == 0 then break end
+            end
+          end
+          if not ok then
+            fOut:close()
+            win.DeleteFile(tmpname)
+            fOut = nil
           end
         end
         fIn:close()
@@ -1170,23 +1181,37 @@ local function Replace_ProcessFile(cdata, fdata, ExtendedName, fp)
   local fout, tmpname
   local nMatches, nReps = 0, 0
   local numline = 0
+  local writeErr = false
 
   local len, sub
   if bWideCharRegex then len, sub = win.lenW, win.subW
   else len, sub = ("").len, ("").sub
   end
 
+  local function writeOut (...)
+    if not fout:write(...) then
+      writeErr = true
+      return false
+    end
+    return true
+  end
+
+  local function writeRawLine (line, eol)
+    if nCodePage == 61201 then line = SwapEndian(line) end
+    return writeOut(line, eol)
+  end
+
   local Convert, Reconvert = Replace_GetConvertors (bWideCharRegex, nCodePage)
   local lines_iter = --[[cdata.bFileAsLine and Lines2 or]] Lines
   for line, eol in lines_iter(fp, nCodePage, userbreak) do
     if bSkipAll then
-      fout:write(line, eol)
+      if not writeRawLine(line, eol) then break end
     else
       numline = numline + 1
       -------------------------------------------------------------------------
       local Line = Convert(line)
       if not Line then
-        if fout then fout:write(line, eol) end
+        if fout and not writeRawLine(line, eol) then break end
       else
         -- iterate on current line
         local x = 1
@@ -1240,35 +1265,40 @@ local function Replace_ProcessFile(cdata, fdata, ExtendedName, fp)
                     fout:close()
                     win.DeleteFile(tmpname)
                   end
-                  ErrorMsg(M.MErrorCreateOutputFile)
+                  if not userbreak.cancel then
+                    ErrorMsg(M.MErrorCreateOutputFile)
+                  end
                   return
                 end
                 if not bDeleteLine then
-                  fout:write(Reconvert(sub(Line, 1, x-1)))
+                  if not writeOut(Reconvert(sub(Line, 1, x-1))) then break end
                 end
               end
               if bDeleteLine then break end
-              fout:write(Reconvert(sub(Line, x, fr-1)), Reconvert(sRepFinal))
+              if not writeOut(Reconvert(sub(Line, x, fr-1)), Reconvert(sRepFinal)) then break end
             else
-              if fout then fout:write(Reconvert(sub(Line, x, fr-1)), Reconvert(sCurMatch)) end
+              if fout and not writeOut(Reconvert(sub(Line, x, fr-1)), Reconvert(sCurMatch)) then break end
             end
           else -- if not sRepFinal:
-            if fout then fout:write(Reconvert(sub(Line, x, fr-1)), Reconvert(sCurMatch)) end
+            if fout and not writeOut(Reconvert(sub(Line, x, fr-1)), Reconvert(sCurMatch)) then break end
           end
           ----------------------------------------------------------------------
-          if to >= x then
+          if to >= fr then
             x = to + 1
           else
-            if fout then fout:write(Reconvert(sub(Line, x, x))) end
-            x = x + 1
+            if fout and fr <= linelen then
+              if not writeOut(Reconvert(sub(Line, fr, fr))) then break end
+            end
+            x = fr + 1
           end
           ----------------------------------------------------------------------
           if x > linelen then break end
           if bSkipAll then break end
         end -- iterate on current line
+        if writeErr then break end
         if fout then
           if not bDeleteLine then
-            fout:write(Reconvert(sub(Line, x)), eol)
+            if not writeOut(Reconvert(sub(Line, x)), eol) then break end
           end
         else
           if bSkipAll then break end
@@ -1286,26 +1316,46 @@ local function Replace_ProcessFile(cdata, fdata, ExtendedName, fp)
   end
   fp:close()
   if fout then
-    fout:close()
-    if userbreak.cancel then
+    local okClose = fout:close()
+    if userbreak.cancel or writeErr or not okClose then
       win.DeleteFile(tmpname)
+      if not userbreak.cancel then
+        ErrorMsg(M.MErrorCreateOutputFile .. "\n" .. fullname)
+      end
     else
+      local bakname
+      local okMoveOrig = false
       if cdata.bMakeBackupCopy then
         local name, num = regex.match(ExtendedName, [[^(.*)\.(\d+)\.bak$]], nil, "i")
         if not name then name, num = ExtendedName, 0 end
         num = tonumber(num)
         for k = num+1, 999 do
-          local bakname = ("%s.%03d.bak"):format(name, k)
-          if win.RenameFile(ExtendedName, bakname) then break end
+          local candidate = ("%s.%03d.bak"):format(name, k)
+          if win.GetFileAttr(candidate) == nil and win.RenameFile(ExtendedName, candidate) then
+            bakname = candidate
+            okMoveOrig = true
+            break
+          end
         end
       else
         win.SetFileAttr(ExtendedName, "")
-        win.DeleteFile(ExtendedName)
+        okMoveOrig = win.DeleteFile(ExtendedName)
+        if not okMoveOrig then
+          win.SetFileAttr(ExtendedName, fdata.FileAttributes)
+        end
       end
-      win.RenameFile(tmpname, ExtendedName)
-      win.SetFileAttr(ExtendedName, fdata.FileAttributes)
-      cdata.nFilesModified = cdata.nFilesModified + 1
-      cdata.nRepsTotal = cdata.nRepsTotal + nReps
+
+      if okMoveOrig and win.RenameFile(tmpname, ExtendedName) then
+        win.SetFileAttr(ExtendedName, fdata.FileAttributes)
+        cdata.nFilesModified = cdata.nFilesModified + 1
+        cdata.nRepsTotal = cdata.nRepsTotal + nReps
+      else
+        if bakname then
+          win.RenameFile(bakname, ExtendedName)
+        end
+        win.DeleteFile(tmpname)
+        ErrorMsg(M.MErrorCreateOutputFile .. "\n" .. fullname)
+      end
     end
   end
 end
