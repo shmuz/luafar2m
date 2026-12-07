@@ -1186,14 +1186,18 @@ local function GetReplaceChoice(
     for i,h in ipairs(heights) do
       if i~=9 and i~=13 then avail = avail-h end
     end
+    if not heights[13] then
+      heights[9] = math.max(1, avail - 1)
+      return true
+    end
     avail = avail + 1 -- compensate for newline heights[11]
     local half = math.floor(avail / 2)
     if heights[9] <= half then
-      heights[13] = avail - (heights[9] + 2)
+      heights[13] = math.max(1, avail - (heights[9] + 2))
     elseif heights[13] <= half then
-      heights[9] = avail - (heights[13] + 2)
+      heights[9] = math.max(1, avail - (heights[13] + 2))
     else
-      heights[9], heights[13] = half - 1, avail - half - 1
+      heights[9], heights[13] = math.max(1, half - 1), math.max(1, avail - half - 1)
     end
     return true
   end
@@ -1444,49 +1448,45 @@ local function Grep_ProcessFile(cdata, fdata, ExtendedName, fp)
       -- iterate on current line
       local x = 1
       local linelen = len(Line)
+      local bFound = false
       while true do
-        local bFound
         local fr, to, collect = ufind_method(Regex, Line, x)
-        if fr then
-          if not (cdata.sOp == "grep" and cdata.tGrep.bSkip and collect[1]) then
-            bFound = true
-            nMatches = nMatches+1
-          end
-        end
-        ----------------------------------------------------------------------
-        if cdata.sOp == "grep" and x == 1 then
-          if (not bFound) == grepInverse then -- 'not' needed for conversion to boolean
-            if qLinesBefore then
-              local size = qLinesBefore:size()
-              for k=1, size do
-                tGrep[#tGrep+1] = -(numline - size + k - 1)
-                tGrep[#tGrep+1] = qLinesBefore:get(k)
-              end
-              qLinesBefore:clear()
-            end
-            numline_match = numline
-            tGrep[#tGrep+1] = numline
-            tGrep[#tGrep+1] = Line
-          else
-            if numline_match and numline-numline_match <= grepAfter then
-              tGrep[#tGrep+1] = -numline
-              tGrep[#tGrep+1] = Line
-            elseif qLinesBefore then
-              qLinesBefore:push(Line)
-            end
-          end
-        end
-        ----------------------------------------------------------------------
         if not fr then break end
+        if not (cdata.tGrep.bSkip and collect[1]) then
+          bFound = true
+          nMatches = nMatches + 1
+        end
         ----------------------------------------------------------------------
-        if to >= x then
+        if to >= fr then
           x = to + 1
         else
-          x = x + 1
+          x = fr + 1
         end
         ----------------------------------------------------------------------
         if x > linelen then break end
       end -- iterate on current line
+      if cdata.sOp == "grep" then
+        if (not bFound) == grepInverse then
+          if qLinesBefore then
+            local size = qLinesBefore:size()
+            for k=1, size do
+              tGrep[#tGrep+1] = -(numline - size + k - 1)
+              tGrep[#tGrep+1] = qLinesBefore:get(k)
+            end
+            qLinesBefore:clear()
+          end
+          numline_match = numline
+          tGrep[#tGrep+1] = numline
+          tGrep[#tGrep+1] = Line
+        else
+          if numline_match and numline-numline_match <= grepAfter then
+            tGrep[#tGrep+1] = -numline
+            tGrep[#tGrep+1] = Line
+          elseif qLinesBefore then
+            qLinesBefore:push(Line)
+          end
+        end
+      end
     end -- if Line
     if fdata.FileSize >= 1e6 and numline%100 == 0 then
       local pos = fp:seek("cur")
@@ -1515,8 +1515,6 @@ local function ReplaceOrGrep (aOp, aData, aWithDialog, aScriptCall)
   end
   if not (sOp and tParams) then return end
   ----------------------------------------------------------------------------
-  if sOp=="replace" and aData.bAdvanced then tParams.InitFunc() end
-  ----------------------------------------------------------------------------
   local fFileMask = MaskGenerator(aData.sFileMask, false, aData.bCaseSensFileMask)
   if not fFileMask then return end
   local fDirMask, fDirExMask = GetDirFilterFunctions(aData)
@@ -1530,9 +1528,14 @@ local function ReplaceOrGrep (aOp, aData, aWithDialog, aScriptCall)
   local fileList = CollectAllItems(aData, tParams, fFileMask, fDirMask, fDirExMask, userbreak)
   if userbreak.fullcancel then
     far.AdvControl("ACTL_REDRAWALL")
-    return ReplaceOrGrep(aOp, aData, aWithDialog, aScriptCall)
+    if aWithDialog then
+      return ReplaceOrGrep(aOp, aData, aWithDialog, aScriptCall)
+    end
+    return
   end
   local timeSearch = clock() - last_clock - userbreak.time
+  ----------------------------------------------------------------------------
+  if sOp=="replace" and aData.bAdvanced then tParams.InitFunc() end
 
   -----------------------------------------------------------------------------
   -- Search and replace in files: prepare data
@@ -1643,10 +1646,12 @@ local function ReplaceOrGrep (aOp, aData, aWithDialog, aScriptCall)
       table.insert(items, { M.MPanelFin_TimeProcess,      FormatTime(timeProcess) .. " s" })
       ----------------------------------------------------------------------------------------------
       libMessage.TableBox(items, M.MMenuTitle)
-    else
+    elseif aWithDialog then
       if userbreak.fullcancel or 1==far.Message(M.MNoFilesFound,M.MMenuTitle,M.MButtonsNewSearch) then
         return ReplaceOrGrep(aOp, aData, aWithDialog, aScriptCall)
       end
+    elseif not userbreak.fullcancel then
+      far.Message(M.MNoFilesFound, M.MMenuTitle)
     end
   end
 
@@ -1686,9 +1691,13 @@ local function ReplaceOrGrep (aOp, aData, aWithDialog, aScriptCall)
           ActivateHighlight(true)
         end
       end
-    else
-      if userbreak.fullcancel or 1==far.Message(M.MNoFilesFound,M.MMenuTitle,M.MButtonsNewSearch) then
-        return ReplaceOrGrep(aOp, aData, aWithDialog, aScriptCall)
+    elseif not aScriptCall then
+      if aWithDialog then
+        if userbreak.fullcancel or 1==far.Message(M.MNoFilesFound,M.MMenuTitle,M.MButtonsNewSearch) then
+          return ReplaceOrGrep(aOp, aData, aWithDialog, aScriptCall)
+        end
+      elseif not userbreak.fullcancel then
+        far.Message(M.MNoFilesFound, M.MMenuTitle)
       end
     end
   end
