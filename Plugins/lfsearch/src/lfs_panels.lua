@@ -265,9 +265,10 @@ local function RecursiveSearch (sInitDir, UserFunc, Flags, FileFilter,
               return true
             end
             if bRecurse and fdata.FileAttributes:find("d") and not fDirExMask(fullname) then
-              local realDir = far.GetReparsePointInfo(fullname) or fullname
-              if not tRecurseGuard[realDir] then
-                if bSymLinks or not fdata.FileAttributes:find("e") then
+              local isReparse = fdata.FileAttributes:find("e")
+              if bSymLinks or not isReparse then
+                local realDir = isReparse and far.GetReparsePointInfo(fullname) or fullname
+                if not tRecurseGuard[realDir] then
                   tRecurseGuard[realDir] = true
                   if Recurse(realDir) then
                     return true
@@ -372,6 +373,10 @@ local function ConfigDialog()
   local out = dlg:Run()
   if out then
     dlg:SaveData (out, aData)
+    if not aData.PreserveContents then
+      _Plugin.FileList = nil
+    end
+    _Plugin.SaveSettings()
     return true
   end
 end
@@ -392,8 +397,7 @@ local function GetCodePages (aData)
     if cp then return tonumber(cp), text end
   end
 
-  local items = {
-    SelectIndex = 1,
+  local predefined = {
     { Text = M.MDefaultCodePages, CodePage = -1 },
     { Text = M.MCheckedCodePages, CodePage = -2 },
     ---------------------------------------------------------------------------
@@ -412,10 +416,13 @@ local function GetCodePages (aData)
     { Text = M.MOtherCodePages,   Flags = F.LIF_SEPARATOR },
   }
 
-  -- Fill predefined code pages
+  -- Fill predefined code pages (skipping duplicates)
+  local items = { SelectIndex = 1 }
   local used = {}
-  for _,v in ipairs(items) do
-    if v.CodePage then
+  for _,v in ipairs(predefined) do
+    if not v.CodePage then
+      items[#items+1] = v
+    elseif not used[v.CodePage] then
       used[v.CodePage] = true
       local info = win.GetCPInfo(v.CodePage)
       if info then
@@ -427,6 +434,7 @@ local function GetCodePages (aData)
         v.Flags = bor(v.Flags or 0, F.LIF_SELECTED)
         items.SelectIndex = nil
       end
+      items[#items+1] = v
     end
   end
 
@@ -723,7 +731,9 @@ local function MakeItemList (panelInfo, searchArea)
       local curdir_slash = bPlugin and "" or sPanelDir:gsub("/?$","/",1)
       for i=1, panelInfo.SelectedItemsNumber do
         local item = panel.GetSelectedPanelItem(nil, 1, i)
-        itemList[#itemList+1] = curdir_slash .. item.FileName
+        if item.FileName ~= ".." and item.FileName ~= "." then
+          itemList[#itemList+1] = curdir_slash .. item.FileName
+        end
       end
     end
   elseif searchArea == "RootFolder" then
@@ -746,7 +756,14 @@ local function GetActiveCodePages (aData)
       if t and t[1] then return t end
     end
   end
-  return { CP_UTF8, win.GetOEMCP(), win.GetACP(), 1200, 61200, 1201, 61201, 65000 }
+  local out, seen = {}, {}
+  for _, cp in ipairs { CP_UTF8, win.GetOEMCP(), win.GetACP(), 1200, 61200, 1201, 61201, 65000 } do
+    if not seen[cp] then
+      seen[cp] = true
+      out[#out+1] = cp
+    end
+  end
+  return out
 end
 
 
@@ -980,6 +997,7 @@ local function InitTmpPanel()
     return Info
   end
 
+  local tpClosePanel = export.ClosePanel
   export.ClosePanel = function(object, handle)
     local hist = _Plugin.History["tmppanel"]
     if hist.PreserveContents then
@@ -987,6 +1005,9 @@ local function InitTmpPanel()
       _Plugin.FileList.NoDuplicates = true
     else
       _Plugin.FileList = nil
+    end
+    if tpClosePanel then
+      return tpClosePanel(object, handle)
     end
   end
 end
