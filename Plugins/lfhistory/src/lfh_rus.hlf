@@ -3,7 +3,7 @@
 .Options CtrlColorChar=\
 
 @Contents
-$ #LuaFAR History (версия 3.15.0) - Содержание -#
+$ #LuaFAR History - Содержание -#
  #LuaFAR History# - это плагин, предназначенный для отображения
 историй команд, папок и редактирования/просмотра файлов.
 

@@ -2,11 +2,17 @@ project(lfhistory)
 
 set(SOURCES
   src/GlobalInfo.c
+  src/lfhistory.c
+  ../_common/lsqlite3.c
   ${FARSOURCE}/luafar/src/luaplug.c
 )
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DFUNC_OPENLIBS=luaopen_lfhistory")
 
 add_library (${PROJECT_NAME} MODULE ${SOURCES})
 set_property(TARGET ${PROJECT_NAME} PROPERTY C_STANDARD 11)
+
+target_include_directories(lfhistory PRIVATE ${SQLITE3_INCLUDE_DIRS})
+target_link_libraries(lfhistory ${SQLITE3_LIBRARIES})
 
 set(EXPNAMES
   CONFIGURE OPENPLUGIN
@@ -22,7 +28,9 @@ target_compile_definitions(${PROJECT_NAME}
   PRIVATE -DSETPACKAGEPATH
 )
 
-target_include_directories(${PROJECT_NAME} PRIVATE ${FARSOURCE}/far/far2sdk)
+target_include_directories(${PROJECT_NAME} PRIVATE
+  ${FARSOURCE}/far/far2sdk
+  ${FARSOURCE}/luafar/src)
 
 if(${CMAKE_SYSTEM_NAME} MATCHES "Android")
   target_link_libraries(${PROJECT_NAME} ${CMAKE_SOURCE_DIR}/luafar.so)

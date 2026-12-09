@@ -8,7 +8,6 @@ package.loaded["lfh_config"] = nil
 local SETTINGS_KEY  = nil
 local SETTINGS_NAME = "settings"
 
-local IniFile    = require "inifile"
 local Custommenu = require "far2.custommenu"
 local Utils      = require "far2.utils"
 local Sett       = require "far2.settings"
@@ -63,7 +62,6 @@ local DefaultCfg = {
 
 local cfgView = {
   PluginHistoryType = "view",
-  FarFileName = "view.hst",
   FarHistoryType = "SavedViewHistory",
   title = "mTitleView",
   brkeys = {
@@ -76,7 +74,6 @@ local cfgView = {
 
 local cfgCommands = {
   PluginHistoryType = "commands",
-  FarFileName = "commands.hst",
   FarHistoryType = "SavedHistory",
   title = "mTitleCommands",
   brkeys = {
@@ -87,7 +84,6 @@ local cfgCommands = {
 
 local cfgFolders = {
   PluginHistoryType  = "folders",
-  FarFileName = "folders.hst",
   FarHistoryType = "SavedFolderHistory",
   title = "mTitleFolders",
   brkeys = {
@@ -438,57 +434,52 @@ local function ItemToKey(item)
   return item.Name or item.text
 end
 
--- This function parses "Lines=" that may contain an invalid UTF-8 bytes
--- each of which counts as 3 characters in [<len>] prefixes.
-local function GetNames(lines)
-  local names = {}
-  local pos = 1
-  local badpos = 1
-  local total = #lines
-
-  while pos <= total do
-    local _, to, prefix = string.find(lines, "^%[(%d+)%]", pos)
-    if not prefix then break end
-
-    local len = tonumber(prefix)
-    pos = to + 1
-    local entry_start = pos
-
-    while len > 0 and pos <= total do
-      -- Update badpos only when pos has caught up to or passed it
-      if badpos and pos >= badpos then
-        badpos = utf8.invalidoffset(lines, pos)
-      end
-
-      -- Fast path: no invalid bytes remain in the entire rest of the file
-      if not badpos then
-        pos = utf8.offset(lines, len + 1, pos) or (total + 1)
-        break
-      end
-
-      if pos == badpos then
-        -- Invalid byte: accounts for 3 units in Far2m's wchar_t count
-        pos = pos + 1
-        len = len - 3
-      else
-        -- Valid UTF-8 span: [pos, badpos - 1]
-        local valid_chars = utf8.len(lines, pos, badpos - 1)
-        if valid_chars <= len then
-          -- Consume the entire valid slice up to badpos
-          pos = badpos
-          len = len - valid_chars
-        else
-          -- Entry ends before badpos; jump directly to the target character
-          pos = utf8.offset(lines, len + 1, pos) or (total + 1)
-          break
-        end
-      end
-    end
-
-    names[#names + 1] = string.sub(lines, entry_start, pos - 1)
+local function LoadFarHistory(aConfig)
+  local dbfile = far.InMyConfig("history/state.sqlite3")
+  if not win.GetFileAttr(dbfile) then
+    return nil
   end
 
-  return names
+  local ok, sqlite3 = pcall(require, "lsqlite3")
+  if not ok then
+    return nil
+  end
+
+  local db = sqlite3.OPEN_READONLY
+    and sqlite3.open(dbfile, sqlite3.OPEN_READONLY)
+    or  sqlite3.open(dbfile)
+  if not db then
+    return nil
+  end
+
+  db:busy_timeout(3000)
+
+  local far_items
+  local stmt = db:prepare(
+    "SELECT name, data, file, plugin_id, type, ts / 10000 AS time_ms " ..
+    "FROM history WHERE reg_key = ? ORDER BY id DESC"
+  )
+  if stmt then
+    far_items = {}
+    stmt:bind_values(aConfig.FarHistoryType)
+    for row in stmt:nrows() do
+      local item = {
+        Name     = row.name,
+        extra    = row.data ~= "" and row.data or nil,
+        File     = row.file ~= "" and row.file or nil,
+        PluginId = row.plugin_id ~= 0 and row.plugin_id or nil,
+        time     = row.time_ms or 0,
+      }
+      if aConfig == cfgView then
+        item.typ = (row.type == 0) and "V" or "E"
+      end
+      far_items[#far_items + 1] = item
+    end
+    stmt:finalize()
+  end
+
+  db:close()
+  return far_items
 end
 
 local function get_history (aConfig, aData)
@@ -521,53 +512,8 @@ local function get_history (aConfig, aData)
 
   local last_time = aData.last_time or 0
 
-  local file = far.InMyConfig("history/" .. aConfig.FarFileName)
-  local ini = IniFile.New(file, "nocomment")
-  if ini then
-    local far_items = {}
-
-    local function ProcessCfgString (key_ini, key_out, firstcall)
-      local lines = ini:GetString(aConfig.FarHistoryType, key_ini)
-      if lines then
-        lines = string.gsub(lines, "\\(.)", { ["\\"]="\\"; n="\n"; r="\r"; t="\t"; })
-        for i,v in ipairs(GetNames(lines)) do
-          local trg
-          if firstcall then
-            trg = {}
-            far_items[i] = trg
-          else
-            trg = far_items[i]
-            if not trg then break end
-          end
-          trg[key_out] = v
-        end
-      end
-    end
-
-    ProcessCfgString("Lines",  "Name",  true) -- this MUST be the 1-st call
-    ProcessCfgString("Extras", "extra", false)
-    ProcessCfgString("Files",  "File",  false)
-
-    local str = ini:GetString(aConfig.FarHistoryType, "Times")
-    if str then
-      local i = 0
-      for a1,a2,a3,a4,a5,a6,a7,a8 in str:gmatch(("(%x%x)"):rep(8)) do
-        i = i + 1
-        if far_items[i] == nil then break end
-        far_items[i]["time"] = bit64.new("0x"..a8..a7..a6..a5..a4..a3..a2..a1) / 10000
-      end
-    end
-
-    str = ini:GetString(aConfig.FarHistoryType, "PluginId")
-    if str then
-      local i = 0
-      for a1,a2,a3,a4 in str:gmatch(("(%x%x)"):rep(4)) do
-        i = i + 1
-        if far_items[i] == nil then break end
-        far_items[i]["PluginId"] = tonumber(a4..a3..a2..a1, 16)
-      end
-    end
-
+  local far_items = LoadFarHistory(aConfig)
+  if far_items then
     -- add Far database items
     for _,v in ipairs(far_items) do
       v.time = v.time or 0
@@ -577,6 +523,7 @@ local function get_history (aConfig, aData)
         if item.time < v.time then -- it was renewed
           item.time = v.time
           item.extra = v.extra
+          if v.typ then item.typ = v.typ end
         end
       else -- a new item
         if v.time >= last_time then -- it is not a deleted item
@@ -587,9 +534,8 @@ local function get_history (aConfig, aData)
         end
       end
     end
+    aData.last_time = win.GetSystemTimeAsFileTime()
   end
-
-  aData.last_time = win.GetSystemTimeAsFileTime()
 
   -- remove excessive items; leave checked items;
   if #menu_items > aData.iSize then
