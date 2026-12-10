@@ -514,7 +514,6 @@ local replaceGuid = "F7118D4A-FBC3-482E-A462-0167DF7CC346"
 local grepGuid    = "74D7F486-487D-40D0-9B25-B2BB06171D86"
 
 local function PanelDialog  (aOp, aData, aScriptCall)
-  local insert = table.insert
   local W = 35
   local Items = {
     width = 2*W+6;
@@ -522,63 +521,64 @@ local function PanelDialog  (aOp, aData, aScriptCall)
     guid = aOp=="search" and searchGuid or aOp=="replace" and replaceGuid or grepGuid;
   }
   local Frame = CreateSRFrame(Items, aData, nil, aScriptCall)
+  local insert = function(t) table.insert(Items, t) end
   ------------------------------------------------------------------------------
   local title = aOp=="search" and M.MTitleSearch or aOp=="replace" and M.MTitleReplace or M.MTitleGrep
-  insert(Items, { tp="dbox"; text=title; })
+  insert { tp="dbox"; text=title; }
   Frame:InsertInDialog(true, aOp)
   ------------------------------------------------------------------------------
-  insert(Items, { tp="sep"; })
+  insert { tp="sep"; }
 if aOp == "search" then
-  insert(Items, { tp="text"; text=M.MDlgCodePages; })
-  insert(Items, { tp="combobox"; name="cmbCodePage"; list=GetCodePages(aData); dropdown=1; noauto=1; })
+  insert { tp="text"; text=M.MDlgCodePages; }
+  insert { tp="combobox"; name="cmbCodePage"; list=GetCodePages(aData); dropdown=1; noauto=1; }
 end
-  insert(Items, { tp="text"; text=M.MDlgSearchArea; })
-  insert(Items, { tp="combobox"; name="cmbSearchArea"; list=GetSearchAreas(aData); x2=W+1; dropdown=1; noload=1; })
+  insert { tp="text"; text=M.MDlgSearchArea; }
+  insert { tp="combobox"; name="cmbSearchArea"; list=GetSearchAreas(aData); x2=W+1; dropdown=1; noload=1; }
 if aOp == "search" then
-  insert(Items, { tp="chbox"; name="bSearchFolders";  text=M.MDlgSearchFolders;  ystep=-1; x1=W+5; })
-  insert(Items, { tp="chbox"; name="bSearchSymLinks"; text=M.MDlgSearchSymLinks; ystep=1;  x1=W+5; })
+  insert { tp="chbox"; name="bSearchFolders";  text=M.MDlgSearchFolders;  ystep=-1; x1=W+5; }
+  insert { tp="chbox"; name="bSearchSymLinks"; text=M.MDlgSearchSymLinks; ystep=1;  x1=W+5; }
 else
-  insert(Items, { tp="chbox"; name="bSearchSymLinks"; text=M.MDlgSearchSymLinks; ystep=0;  x1=W+5; })
+  insert { tp="chbox"; name="bSearchSymLinks"; text=M.MDlgSearchSymLinks; ystep=0;  x1=W+5; }
 end
   local X1 =   5 + M.MDlgUseDirFilter:gsub("&",""):len()  + 5
   local X2 = W+5 + M.MDlgUseFileFilter:gsub("&",""):len() + 5
-  insert(Items, { tp="chbox"; name="bUseDirFilter";  text=M.MDlgUseDirFilter;                       })
-  insert(Items, { tp="butt";  name="btnDirFilter";   text=M.MDlgBtnDirFilter; btnnoclose=1; x1=X1;  y1=""; })
-  insert(Items, { tp="chbox"; name="bUseFileFilter";  text=M.MDlgUseFileFilter;             x1=W+5; y1=""; })
-  insert(Items, { tp="butt";  name="btnFileFilter";   text=M.MDlgBtnFileFilter;  y1="";     x1=X2; btnnoclose=1; })
-  insert(Items, { tp="sep"; })
+  insert { tp="chbox"; name="bUseDirFilter";  text=M.MDlgUseDirFilter; }
+  insert { tp="butt";  name="btnDirFilter";   text=M.MDlgBtnDirFilter; btnnoclose=1; x1=X1;  y1=""; }
+  insert { tp="chbox"; name="bUseFileFilter";  text=M.MDlgUseFileFilter;             x1=W+5; y1=""; }
+  insert { tp="butt";  name="btnFileFilter";   text=M.MDlgBtnFileFilter;  y1="";     x1=X2; btnnoclose=1; }
+  insert { tp="sep"; }
 
 if aOp == "replace" then
   local HIST_INITFUNC   = _Plugin.DialogHistoryPath .. "InitFunc"
   local HIST_FINALFUNC  = _Plugin.DialogHistoryPath .. "FinalFunc"
-  insert(Items, { tp="chbox"; name="bAdvanced";    text=M.MDlgAdvanced; })
-  insert(Items, { tp="text";  name="labInitFunc";  text=M.MDlgInitFunc; })
-  insert(Items, { tp="edit";  name="sInitFunc";    x2=W+1; hist=HIST_INITFUNC; ext="lua"; })
-  insert(Items, { tp="text";  name="labFinalFunc"; x1=W+4; text=M.MDlgFinalFunc; ystep=-1; })
-  insert(Items, { tp="edit";  name="sFinalFunc";   x1=""; hist=HIST_FINALFUNC; ext="lua"; })
-  insert(Items, { tp="sep"; })
+  insert { tp="chbox"; name="bAdvanced";    text=M.MDlgAdvanced; }
+  insert { tp="text";  name="labInitFunc";  text=M.MDlgInitFunc; }
+  insert { tp="edit";  name="sInitFunc";    x2=W+1; hist=HIST_INITFUNC; ext="lua"; }
+  insert { tp="text";  name="labFinalFunc"; x1=W+4; text=M.MDlgFinalFunc; ystep=-1; }
+  insert { tp="edit";  name="sFinalFunc";   x1=""; hist=HIST_FINALFUNC; ext="lua"; }
+  insert { tp="sep"; }
 end
 
 if aOp=="grep" then
-  insert(Items, { tp="chbox"; name="bGrepShowLineNumbers"; text=M.MDlgGrepShowLineNumbers; })
-  insert(Items, { tp="chbox"; name="bGrepHighlight";       text=M.MDlgGrepHighlight;       })
-  insert(Items, { tp="chbox"; name="bGrepInverseSearch";   text=M.MDlgGrepInverseSearch;   })
-  insert(Items, { tp="text";    x1=W+5;  ystep=-2;         text=M.MDlgGrepContextBefore;   })
-  insert(Items, { tp="fixedit"; name="sGrepLinesBefore"; x1=W+31; ystep=0; mask="99999"; val="0"; })
-  insert(Items, { tp="text";    x1=W+5;                    text=M.MDlgGrepContextAfter;    })
-  insert(Items, { tp="fixedit"; name="sGrepLinesAfter";  x1=W+31; ystep=0; mask="99999"; val="0"; })
-  insert(Items, { tp="sep"; ystep=2; })
+  insert { tp="chbox"; name="bGrepShowLineNumbers"; text=M.MDlgGrepShowLineNumbers; }
+  insert { tp="chbox"; name="bGrepHighlight";       text=M.MDlgGrepHighlight;       }
+  insert { tp="chbox"; name="bGrepInverseSearch";   text=M.MDlgGrepInverseSearch;   }
+  insert { tp="text";    x1=W+5;  ystep=-2;         text=M.MDlgGrepContextBefore;   }
+  insert { tp="fixedit"; name="sGrepLinesBefore"; x1=W+31; ystep=0; mask="99999"; val="0"; }
+  insert { tp="text";    x1=W+5;                    text=M.MDlgGrepContextAfter;    }
+  insert { tp="fixedit"; name="sGrepLinesAfter";  x1=W+31; ystep=0; mask="99999"; val="0"; }
+  insert { tp="sep"; ystep=2; }
 end
 
-  insert(Items, { tp="butt"; centergroup=1; text=M.MOk; default=1; name="btnOk"; nohilite=1;       })
+  insert { tp="butt"; centergroup=1; text=M.MOk; default=1; name="btnOk"; nohilite=1; }
 if aOp == "grep" then
-  insert(Items, { tp="butt"; centergroup=1; text=M.MDlgBtnCount;   name="btnCount"; })
+  insert { tp="butt"; centergroup=1; text=M.MDlgBtnCount;   name="btnCount"; }
 end
-  insert(Items, { tp="butt"; centergroup=1; text=M.MDlgBtnPresets; name="btnPresets";   btnnoclose=1; })
+  insert { tp="butt"; centergroup=1; text=M.MDlgBtnPresets; name="btnPresets";   btnnoclose=1; }
 if aOp == "search" then
-  insert(Items, { tp="butt"; centergroup=1; text=M.MDlgBtnConfig;  name="btnConfig";    btnnoclose=1; })
+  insert { tp="butt"; centergroup=1; text=M.MDlgBtnConfig;  name="btnConfig";    btnnoclose=1; }
 end
-  insert(Items, { tp="butt"; centergroup=1; text=M.MCancel; cancel=1; nohilite=1; })
+  insert { tp="butt"; centergroup=1; text=M.MCancel; cancel=1; nohilite=1; }
   ------------------------------------------------------------------------------
   local dlg = sd.New(Items)
   local Pos,Elem = dlg:Indexes()
