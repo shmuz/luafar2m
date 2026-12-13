@@ -517,6 +517,9 @@ local function DoSearch (
   end
   tRepeat.bSearchBack = bSearchBack
   tRepeat.FileName = tInfo.FileName
+  local startX = x
+  local PosFromEnd = sLineLen - startX
+  local bFinish, bLastLine, wrapLimit
   -----------------------------------------------------------------------------
   local function update_y()
     y = bForward and y+1 or y-1
@@ -528,6 +531,9 @@ local function DoSearch (
       end
       x = bForward and 1 or sLineLen+1
       bAllowEmpty = true
+      if bLastLine then
+        wrapLimit = bForward and startX or (sLineLen - PosFromEnd)
+      end
     end
   end
   -----------------------------------------------------------------------------
@@ -546,8 +552,6 @@ local function DoSearch (
   --===========================================================================
   -- ITERATE ON LINES
   --===========================================================================
-  local bFinish, bLastLine
-  local PosFromEnd = sLineLen - tInfo.CurPos
   for pass = 1, bWrapAround and 2 or 1 do
     if bFinish or sChoice == "broken" then
       break
@@ -580,7 +584,7 @@ local function DoSearch (
             sChoice = "broken"; break
           end
           -----------------------------------------------------------------------
-          local collect, fr, to
+          local fr, to
           if bForward then fr, to = ufind_method(tRegex, sLine, x)
           else fr, to = find_back(tRegex, ufind_method, sLine, x)
           end
@@ -589,28 +593,31 @@ local function DoSearch (
             break
           end
 
-          if bLastLine then
-            if bForward then
-              if fr >= tInfo.CurPos then bFinish=true; break end
-            else
-              if to < (sLineLen - PosFromEnd) then bFinish=true; break end
-            end
-          end
-
           if fr==x and to+1==x and not bAllowEmpty then
-            collect = nil
+            fr, to = nil, nil
             if bForward then
               if x <= sLineLen then
                 x = x + 1
-                fr, to, collect = ufind_method(tRegex, sLine, x)
+                fr, to = ufind_method(tRegex, sLine, x)
               end
             else
               if x > 1 then
                 x = x - 1
-                fr, to, collect = find_back(tRegex, ufind_method, sLine, x)
+                fr, to = find_back(tRegex, ufind_method, sLine, x)
               end
             end
-            if not collect then break end
+            if not fr then
+              if bLastLine then bFinish = true end
+              break
+            end
+          end
+
+          if bLastLine then
+            if bForward then
+              if fr >= wrapLimit then bFinish = true; break end
+            else
+              if to < wrapLimit then bFinish = true; break end
+            end
           end
 
           nFound = nFound + 1
@@ -633,6 +640,8 @@ local function DoSearch (
           end -- elseif sOperation=="showall" then
         end -- Current Line loop
       end -- Line Filter check
+      if bLastLine then bFinish = true end
+      if bFinish then break end
       update_y()
     end -- Iteration on lines
   end -- for pass = 1, bWrapAround and 2 or 1 do
@@ -786,6 +795,9 @@ local function DoReplaceImpl (
   end
   tRepeat.bSearchBack = bSearchBack
   tRepeat.FileName = tInfo.FileName
+  local startX = x
+  local PosFromEnd = sLineLen - startX
+  local curPass, bFinish, bLastLine, bCurLineDeleted, wrapLimit
   -----------------------------------------------------------------------------
   local function update_y (lineWasDeleted)
     y = bForward and y+(lineWasDeleted and 0 or 1) or y-1
@@ -797,6 +809,9 @@ local function DoReplaceImpl (
       end
       x = bForward and 1 or sLineLen+1
       bAllowEmpty = true
+      if bLastLine then
+        wrapLimit = bForward and startX or (sLineLen - PosFromEnd)
+      end
     end
   end
   -----------------------------------------------------------------------------
@@ -865,8 +880,21 @@ local function DoReplaceImpl (
         end
     end
 
-    if y < tInfo.CurLine then
-      tInfo.CurLine = tInfo.CurLine + nAddedLines - nDeletedLines
+    local bWholeLineDeleted = (nAddedLines == 0 and nDeletedLines > 0)
+    if not tBlockInfo then
+      if bWholeLineDeleted and curPass == 1 and y == tInfo.CurLine then
+        bCurLineDeleted = true
+        if bForward then tInfo.CurLine = tInfo.CurLine - 1 end
+      elseif y < tInfo.CurLine or (curPass == 1 and not bForward and y == tInfo.CurLine) then
+        tInfo.CurLine = tInfo.CurLine + nAddedLines - nDeletedLines
+      elseif bForward and bLastLine and sChoice == "yes" then
+        tInfo.CurLine = tInfo.CurLine + nAddedLines - nDeletedLines
+      end
+    end
+
+    if bForward and bLastLine and sChoice == "yes" and not bWholeLineDeleted then
+      local rem = max(0, wrapLimit - (to + 1))
+      wrapLimit = x + rem
     end
 
     if bForward then
@@ -912,7 +940,12 @@ local function DoReplaceImpl (
       end
     else
       tInfo.TotalLines = tInfo.TotalLines - 1
-      if y < tInfo.CurLine then tInfo.CurLine = tInfo.CurLine - 1; end
+      if curPass == 1 and y == tInfo.CurLine then
+        bCurLineDeleted = true
+        if bForward then tInfo.CurLine = tInfo.CurLine - 1 end
+      elseif y < tInfo.CurLine then
+        tInfo.CurLine = tInfo.CurLine - 1
+      end
     end
 
     if sChoice == "yes" then editlib.Redraw() end
@@ -961,13 +994,15 @@ local function DoReplaceImpl (
   --===========================================================================
   -- ITERATE ON LINES
   --===========================================================================
-  local bFinish, bLastLine
-  local PosFromEnd = sLineLen - tInfo.CurPos
   for pass = 1, bWrapAround and 2 or 1 do
+    curPass = pass
     if bFinish or sChoice=="cancel" or sChoice=="broken" then
       break
     end
     if pass == 2 then
+      if bCurLineDeleted and (bForward and tInfo.CurLine < 1 or not bForward and tInfo.CurLine > tInfo.TotalLines) then
+        break
+      end
       if type(bWrapAround)=="number" then
         update_info(nFound)
         if not NeedWrapTheSearch(bForward, timing) then
@@ -976,10 +1011,10 @@ local function DoReplaceImpl (
         end
       end
       if bForward then
-        fLineInScope = function(yy) bLastLine=(yy==tInfo.CurLine); return yy <= tInfo.CurLine; end
+        fLineInScope = function(yy) bLastLine=(not bCurLineDeleted) and (yy==tInfo.CurLine); return yy <= tInfo.CurLine; end
         y = 0
       else
-        fLineInScope = function(yy) bLastLine=(yy==tInfo.CurLine); return yy >= tInfo.CurLine; end
+        fLineInScope = function(yy) bLastLine=(not bCurLineDeleted) and (yy==tInfo.CurLine); return yy >= tInfo.CurLine; end
         y = tInfo.TotalLines + 1
       end
       update_y()
@@ -1021,17 +1056,8 @@ local function DoReplaceImpl (
             break
           end
 
-          if bLastLine then
-            if bForward then
-              if fr >= tInfo.CurPos then bFinish=true; break end
-            else
-              if to < (sLineLen - PosFromEnd) then bFinish=true; break end
-            end
-          end
-
-          bLineHasMatch = true
           if fr==x and to+1==x and not bAllowEmpty then
-            collect = nil
+            fr, to, collect = nil, nil, nil
             if bForward then
               if x <= sLineLen then
                 x = x + 1
@@ -1043,8 +1069,21 @@ local function DoReplaceImpl (
                 fr, to, collect = find_back(tRegex, ufind_method, sLine, x)
               end
             end
-            if not collect then break end
+            if not fr then
+              if bLastLine then bFinish = true end
+              break
+            end
           end
+
+          if bLastLine then
+            if bForward then
+              if fr >= wrapLimit then bFinish = true; break end
+            else
+              if to < wrapLimit then bFinish = true; break end
+            end
+          end
+
+          bLineHasMatch = true
 
           nFound = nFound + 1
           bAllowEmpty = false
@@ -1132,6 +1171,8 @@ local function DoReplaceImpl (
           bLineDeleted = Replace(1, sLineLen, table.concat(acc))
         end
       end -- Line Filter check
+      if bLastLine then bFinish = true end
+      if bFinish then break end
       update_y(bLineDeleted)
     end -- Iteration on lines
   end -- for pass = 1, bWrapAround and 2 or 1 do
