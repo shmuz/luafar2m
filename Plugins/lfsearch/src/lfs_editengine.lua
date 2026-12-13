@@ -731,7 +731,7 @@ local function DoReplaceImpl (
     sLine, sLineEol, sLineLen = s, eol, TT.len(s)
   end
 
-  local x, y, egs, part1, part3, x1, x2, y1, y2
+  local x, y, egs, part1, part3, x1, x2, y1, y2, nLastDeleted
 
   local function SetStartBlockParam (yy)
     egs = TT.EditorGetString(yy, 0)
@@ -829,6 +829,7 @@ local function DoReplaceImpl (
         and (tBlockInfo.EndLine == y) and (tBlockInfo.EndPos ~= -1)
     local nAddedLines, nDeletedLines = 0, 0
     local before, after = TT.sub(sLine, 1, fr-1), TT.sub(sLine, to+1)
+    local p1 = TT.len(part1)
     -----------------------------------------------------------------
     editlib.SetPosition(y)
     for txt, nl in TT.gmatch(sRep, "([^\r\n]*)(\r?\n?)") do
@@ -840,10 +841,11 @@ local function DoReplaceImpl (
                 if line==TT.empty and bDelEmptyLine then
                     editlib.DeleteString()
                     nDeletedLines = nDeletedLines + 1
+                    x1, x2, y1, y2 = nil, nil, nil, nil
                 else
                     EditorSetCurString(line, sLineEol)
                     x = bForward and TT.len(sStartLine)+1 or fr
-                    x1, x2, y1, y2 = fr, fr-1+TT.len(txt), y, y
+                    x1, x2, y1, y2 = p1+fr, p1+fr-1+TT.len(txt), y, y
                 end
                 break
             else
@@ -851,13 +853,14 @@ local function DoReplaceImpl (
                 if line==TT.empty and bDelEmptyLine then
                     EditorSetCurString(TT.empty, nl)
                     nDeletedLines = nDeletedLines + 1
+                    if not bForward then set_sLine(sStartLine, nl) end
                     x1, y1 = 1, y
                 else
                     EditorSetCurString(line, nl)
                     editlib.SetPosition(nil, TT.len(line)+1)
                     editlib.InsertString()
-                    if not bForward then set_sLine(sStartLine, sLineEol) end
-                    x1, y1 = fr, y
+                    if not bForward then set_sLine(sStartLine, nl) end
+                    x1, y1 = p1+fr, y
                 end
                 nAddedLines = 1
             end
@@ -869,7 +872,7 @@ local function DoReplaceImpl (
                     x = TT.len(txt)+1
                 end
                 EditorSetCurString(sLine1..part3, sLineEol)
-                x2, y2 = TT.len(txt)-1, y + nAddedLines - nDeletedLines
+                x2, y2 = TT.len(txt), y + nAddedLines - nDeletedLines
                 break
             else
                 EditorSetCurString(txt, nl)
@@ -881,6 +884,15 @@ local function DoReplaceImpl (
     end
 
     local bWholeLineDeleted = (nAddedLines == 0 and nDeletedLines > 0)
+    nLastDeleted = nDeletedLines
+    if bWholeLineDeleted then
+      acc = nil
+    elseif nAddedLines > 0 then
+      if bForward then part1 = TT.empty
+      else part3 = TT.empty
+      end
+    end
+
     if not tBlockInfo then
       if bWholeLineDeleted and curPass == 1 and y == tInfo.CurLine then
         bCurLineDeleted = true
@@ -898,7 +910,7 @@ local function DoReplaceImpl (
     end
 
     if bForward then
-        y = y + nAddedLines
+        y = y + nAddedLines - nDeletedLines
     else
         x = fr
     end
@@ -915,11 +927,12 @@ local function DoReplaceImpl (
     if sChoice == "yes" then editlib.Redraw() end
     tStartPos = editlib.GetInfo() -- save position (time consuming)
 
-    return (nDeletedLines > 0)
+    return bWholeLineDeleted
   end
   -------------------------------------------------------------------
   local function DeleteLine()
     acc, acc_started = nil, nil
+    x1, x2, y1, y2 = nil, nil, nil, nil
 
     local bTraceSelection = tBlockInfo
       and (tBlockInfo.BlockType == F.BTYPE_STREAM)
@@ -1187,40 +1200,54 @@ local function DoReplaceImpl (
   else
     local bSelectFound = _Plugin.History.config.bSelectFound
     if sChoice=="yes" then
-      if bSelectFound and x2 then
-        if not is_wide then
-          -- Convert byte-wise offsets to character-wise ones
-          local str1 = editlib.GetString(y1, 2)
-          local str2 = (y2 == y1) and str1 or editlib.GetString(y2, 2)
-          x1, x2 = TT.sub(str1,1,x1):len(), TT.sub(str2,1,x2):len()
-        end
+      if bSelectFound and x2 and (y2 > y1 or x2 >= x1) then
         editlib.Select("BTYPE_STREAM", y1, x1, x2-x1+1, y2-y1+1)
       else
         editlib.Select("BTYPE_NONE")
       end
 
-    elseif acc then
+    elseif acc and y1 then
+      local function count_lines_and_tail (str)
+        local nLines, tail = 0, str
+        for t, nl in TT.gmatch(str, "([^\r\n]*)(\r?\n?)") do
+          if nl ~= TT.empty then
+            nLines = nLines + 1
+          else
+            tail = t
+            break
+          end
+        end
+        return nLines, tail
+      end
+
       local indexLS = bForward and #acc-2 or 3
       local lastSubst = acc[indexLS]
-      local fr, to = TT.find(lastSubst, "[\r\n][^\r\n]*$")
-      if fr then -- the last substitution was multi-line
+      local prefix = table.concat(acc, "", 1, indexLS - 1)
+      local nPrefLines, prefTail = count_lines_and_tail(prefix)
+      local nSubLines, subTail = count_lines_and_tail(lastSubst)
+      local startY = max(y1, y1 + nPrefLines - (nLastDeleted or 0))
+      local startX = TT.len(prefTail) + 1
+
+      if nSubLines > 0 then -- the last substitution was multi-line
         editlib.Select("BTYPE_NONE")
-        editlib.SetPosition(nil, bForward and to-fr+1 or TT.len(acc[1])+TT.len(acc[2]))
+        if bForward then
+          local endY = max(y1, y1 + nPrefLines + nSubLines - (nLastDeleted or 0))
+          editlib.SetPosition(endY, TT.len(subTail) + 1)
+        else
+          editlib.SetPosition(startY, startX)
+        end
       else -- the last substitution was single-line
-        if lastSubst ~= TT.empty then
-          -- Convert byte-wise offsets to character-wise ones if needed
-          local len = is_wide and lenW or ("").len
-          local width = len(lastSubst)
-          local x1 = 1
-          for i=1,indexLS-1 do x1 = x1 + len(acc[i]) end
+        local width = TT.len(lastSubst)
+        if width > 0 then
           if bSelectFound then
-            editlib.Select("BTYPE_STREAM", y1, x1, width, 1)
+            editlib.Select("BTYPE_STREAM", startY, startX, width, 1)
           else
             editlib.Select("BTYPE_NONE")
           end
-          editlib.SetPosition(nil, bForward and x1+width or x1)
+          editlib.SetPosition(startY, bForward and startX+width or startX)
         else
           editlib.Select("BTYPE_NONE")
+          editlib.SetPosition(startY, startX)
         end
       end
 
