@@ -797,7 +797,7 @@ local function DoReplaceImpl (
   tRepeat.FileName = tInfo.FileName
   local startX = x
   local PosFromEnd = sLineLen - startX
-  local curPass, bFinish, bLastLine, bCurLineDeleted, wrapLimit
+  local curPass, bFinish, bLastLine, bCurLineDeleted, bCurLineHasMatch, wrapLimit
   -----------------------------------------------------------------------------
   local function update_y (lineWasDeleted)
     y = bForward and y+(lineWasDeleted and 0 or 1) or y-1
@@ -1026,7 +1026,8 @@ local function DoReplaceImpl (
         -------------------------------------------------------------------------
         -- iterate on current line
         -------------------------------------------------------------------------
-        local bLineHasMatch
+        local bDeferDelLine = bWrapAround and pass == 1 and y == tInfo.CurLine
+        local bLineHasMatch = bLastLine and bCurLineHasMatch
         while bForward and x <= sLineLen+1 or not bForward and x >= 1 do
           if timing:Step(sTitle, update_info, nFound, y) then
             sChoice = "broken"; break
@@ -1038,21 +1039,6 @@ local function DoReplaceImpl (
           end
 
           if not fr then
-            if bDelNonMatchLine and (not bLineHasMatch) then
-              local bWasAll = (sChoice == "all")
-              if not bWasAll then
-                ProcessReplaceQuery(1, sLineLen, true)
-              end
-              if sChoice=="yes" or sChoice=="all" then
-                bLineDeleted = DeleteLine()
-                nReps = nReps + 1
-                if tBlockInfo and not bWasAll then EditorSelect(tBlockInfo) end
-              elseif sChoice=="no" then
-                timing:SetStartTime()
-                if tBlockInfo then EditorSelect(tBlockInfo) end
-              end
-            end
-            if pass==2 and y==tInfo.CurLine then bFinish=true; end
             break
           end
 
@@ -1149,6 +1135,24 @@ local function DoReplaceImpl (
           if bFinish then break end
           -----------------------------------------------------------------------
         end -- Current Line loop
+
+        if bDeferDelLine and bLineHasMatch then
+          bCurLineHasMatch = true
+        elseif bDelNonMatchLine and not bLineHasMatch and not bDeferDelLine
+               and sChoice ~= "cancel" and sChoice ~= "broken" then
+          local bWasAll = (sChoice == "all")
+          if not bWasAll then
+            ProcessReplaceQuery(1, sLineLen, true)
+          end
+          if sChoice=="yes" or sChoice=="all" then
+            bLineDeleted = DeleteLine()
+            nReps = nReps + 1
+            if tBlockInfo and not bWasAll then EditorSelect(tBlockInfo) end
+          elseif sChoice=="no" then
+            timing:SetStartTime()
+            if tBlockInfo then EditorSelect(tBlockInfo) end
+          end
+        end
 
         if acc_started then
           acc_started = nil
