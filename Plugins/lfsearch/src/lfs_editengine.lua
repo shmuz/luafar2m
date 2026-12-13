@@ -106,7 +106,7 @@ end
 
 
 local function EditorSelect (b)
-  if b then
+  if b and b.EndLine >= b.StartLine then
     local startPos = b.TabStartPos or b.StartPos
     local endPos = b.TabEndPos or b.EndPos
     editlib.Select(b.BlockType, b.StartLine, startPos, endPos-startPos+1, b.EndLine-b.StartLine+1)
@@ -458,11 +458,16 @@ local function DoSearch (
 
   local function SetStartBlockParam (yy)
     egs = TT.EditorGetString(yy, 0)
-    part1 = TT.sub(egs.StringText, 1, egs.SelStart-1)
-    if egs.SelEnd == -1 then
-      set_sLine(TT.sub(egs.StringText, egs.SelStart))
+    if egs.SelStart < 1 or egs.SelEnd == 0 then
+      part1 = egs.StringText
+      set_sLine(TT.empty, egs.StringEOL)
     else
-      set_sLine(TT.sub(egs.StringText, egs.SelStart, egs.SelEnd))
+      part1 = TT.sub(egs.StringText, 1, egs.SelStart-1)
+      if egs.SelEnd == -1 then
+        set_sLine(TT.sub(egs.StringText, egs.SelStart), egs.StringEOL)
+      else
+        set_sLine(TT.sub(egs.StringText, egs.SelStart, egs.SelEnd), egs.StringEOL)
+      end
     end
   end
 
@@ -528,7 +533,7 @@ local function DoSearch (
   -----------------------------------------------------------------------------
   local function ShowFound (xx, fr, to, scroll)
     local p1 = lenW(is_wide and part1 or Utf32(part1))
-    ScrollToPosition (y, p1+xx, fr, to, scroll)
+    ScrollToPosition (y, p1+xx, p1+fr, p1+to, scroll)
     if _Plugin.History.config.bSelectFound then
       editlib.Select("BTYPE_STREAM", y, p1+fr, to<=fr and 1 or to-fr+1, 1)
     end
@@ -721,13 +726,19 @@ local function DoReplaceImpl (
 
   local function SetStartBlockParam (yy)
     egs = TT.EditorGetString(yy, 0)
-    part1 = TT.sub(egs.StringText, 1, egs.SelStart-1)
-    if egs.SelEnd == -1 then
-      set_sLine(TT.sub(egs.StringText, egs.SelStart))
+    if egs.SelStart < 1 or egs.SelEnd == 0 then
+      part1 = egs.StringText
+      set_sLine(TT.empty, egs.StringEOL)
       part3 = TT.empty
     else
-      set_sLine(TT.sub(egs.StringText, egs.SelStart, egs.SelEnd))
-      part3 = TT.sub(egs.StringText, egs.SelEnd+1)
+      part1 = TT.sub(egs.StringText, 1, egs.SelStart-1)
+      if egs.SelEnd == -1 then
+        set_sLine(TT.sub(egs.StringText, egs.SelStart), egs.StringEOL)
+        part3 = TT.empty
+      else
+        set_sLine(TT.sub(egs.StringText, egs.SelStart, egs.SelEnd), egs.StringEOL)
+        part3 = TT.sub(egs.StringText, egs.SelEnd+1)
+      end
     end
   end
 
@@ -791,7 +802,7 @@ local function DoReplaceImpl (
   -----------------------------------------------------------------------------
   local function ShowFound (xx, fr, to, scroll)
     local p1 = lenW(is_wide and part1 or Utf32(part1))
-    ScrollToPosition (y, p1+xx, fr, to, scroll)
+    ScrollToPosition (y, p1+xx, p1+fr, p1+to, scroll)
     editlib.Select("BTYPE_STREAM", y, p1+fr, to<=fr and 1 or to-fr+1, 1)
     editlib.Redraw()
     tStartPos = editlib.GetInfo()
@@ -993,12 +1004,17 @@ local function DoReplaceImpl (
 
           if not fr then
             if bDelNonMatchLine and (not bLineHasMatch) then
-              if sChoice ~= "all" then
+              local bWasAll = (sChoice == "all")
+              if not bWasAll then
                 ProcessReplaceQuery(1, sLineLen, true)
               end
               if sChoice=="yes" or sChoice=="all" then
                 bLineDeleted = DeleteLine()
                 nReps = nReps + 1
+                if tBlockInfo and not bWasAll then EditorSelect(tBlockInfo) end
+              elseif sChoice=="no" then
+                timing:SetStartTime()
+                if tBlockInfo then EditorSelect(tBlockInfo) end
               end
             end
             if pass==2 and y==tInfo.CurLine then bFinish=true; end
