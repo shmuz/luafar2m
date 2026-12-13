@@ -652,7 +652,8 @@ local function DoSearch (
   return nFound, 0, sChoice, elapsedTime
 end
 
-local function DoReplace (
+local function DoReplaceImpl (
+    BeginUndoRedo,    -- [in]     starts undo group once
     bFirstSearch,     -- [in]     whether this is first or repeated search
     bScriptCall,      -- [in]     whether this call is from a script
     tRepeat,          -- [in/out] data saved from previous operation / for next repeat operation
@@ -695,14 +696,6 @@ local function DoReplace (
   local tInfo, tStartPos = editlib.GetInfo(), editlib.GetInfo()
   local acc, acc_started
   local sFileName = editlib.GetFileName()
-  local Eur_Begin_Done
-
-  local function BeginUndoRedo()
-    if not Eur_Begin_Done then
-      editlib.UndoRedo("EUR_BEGIN")
-      Eur_Begin_Done = true
-    end
-  end
 
   local tBlockInfo = bScopeIsBlock and assert(GetSelectionInfo() or nil, "no selection")
 
@@ -1175,11 +1168,28 @@ local function DoReplace (
     end
   end
   local elapsedTime = timing:GetElapsedTime()
-  if nFound > 0 then
+  if nFound > 0 or nReps > 0 then
     editlib.Redraw()
-    update_info(nFound, nil)
+    if nFound > 0 then update_info(nFound, nil) end
   end
-  if Eur_Begin_Done then editlib.UndoRedo("EUR_END") end
+  return nFound, nReps, sChoice, elapsedTime
+end
+
+local function DoReplace (...)
+  local Eur_Begin_Done
+  local function BeginUndoRedo()
+    if not Eur_Begin_Done then
+      editlib.UndoRedo("EUR_BEGIN")
+      Eur_Begin_Done = true
+    end
+  end
+  local ok, nFound, nReps, sChoice, elapsedTime = pcall(DoReplaceImpl, BeginUndoRedo, ...)
+  if Eur_Begin_Done then
+    editlib.UndoRedo("EUR_END")
+  end
+  if not ok then
+    error(nFound, 0)
+  end
   return nFound, nReps, sChoice, elapsedTime
 end
 
