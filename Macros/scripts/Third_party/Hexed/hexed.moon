@@ -434,7 +434,7 @@ DlgProc=(hDlg,Msg,Param1,Param2)->
           when .edit and 'Ins' then nil -- don't change cursor shape
           when 'BS'
             if .edit
-              idx=.cursor-(0==.editpos and 1 or 0)
+              idx=max 1,.cursor-(0==.editpos and 1 or 0)
               .chunk=(sub .chunk,1,idx-1)..(sub .oldchunk,idx,idx)..(sub .chunk,idx+1)
               .displaytext=GenerateDisplayText .chunk,.codepage
               DoLeft!
