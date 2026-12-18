@@ -77,19 +77,15 @@ end
 local function Main()
   -- Get space for this script's data. Kept alive between the script's invocations.
   local ScriptId = "263e6208-e5b2-4bf7-8953-59da207279c7"
-  local first
   if not rawget(_G, ScriptId) then
     rawset(_G, ScriptId, {})
-    first = true
   end
   local Plugins = _G[ScriptId]
 
-  if first then
-    for _, handle in ipairs(far.GetPlugins()) do
-      local info = far.GetPluginInformation(handle)
-      info.handle = handle
-      Plugins[info.ModuleName] = info
-    end
+  for _, handle in ipairs(far.GetPlugins()) do
+    local info = far.GetPluginInformation(handle)
+    info.handle = handle
+    Plugins[info.ModuleName] = info
   end
 
   while true do
