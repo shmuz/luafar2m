@@ -3,7 +3,7 @@
 SHAREDSYMBOL void WINAPI GetGlobalInfoW(struct GlobalInfo *aInfo)
 {
   aInfo->StructSize    = sizeof(*aInfo);
-  aInfo->MinFarVersion = MAKEFARVERSION2(2,9,0,0);
+  aInfo->MinFarVersion = MAKEFARVERSION2(2,12,0,0);
   aInfo->Version       = MAKEFARVERSION2(3,1,2,0);
   aInfo->SysID         = 0xE2500D1C;
   aInfo->Title         = L"LuaFAR Temp. Panel";
