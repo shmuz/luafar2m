@@ -369,7 +369,7 @@ local function CreateObjectImpl(filename, holder)
     PanelTitle = GetPanelTitle(obj.shorthostname, fullpath);
     StartSortMode = nil;  -- F.SM_UNSORTED;
     StartSortOrder = nil; -- 0;
-    Flags = bor(F.OPIF_ADDDOTS, osWin and F.OPIF_SHORTCUT or 0);
+    Flags = bor(F.OPIF_ADDDOTS, F.OPIF_SHORTCUT);
     IsCached = false; -- caching must be reset after any change on this table
     Format = "Sqlarc";
   }
