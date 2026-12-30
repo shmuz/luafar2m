@@ -21,7 +21,7 @@ bShowDir = bShowDir == nil or bShowDir -- true by default
 local Eng = {
   AppTitle         = "Named folders";
   BtnCancel        = "Cancel";
-  BtnOK            = "Ok";
+  BtnOK            = "OK";
   BtnYesNo         = "&Yes;&No";
   ConfirmCaption   = "Confirm";
   EDialogCaption   = "Named Folder";
@@ -33,14 +33,13 @@ local Eng = {
   GetPanelDirFail  = "Failed to get panel directory data";
   MenuBottom       = "Ins, Del, F4, Ctrl+L, Enter";
   OverwriteQuery   = "The alias \"%s\" is already in use. Overwrite?";
---PluginNotFound   = "Plugin not found.";
   RemoveQuery      = "Remove named folder '%s'\n%s ?";
 }
 
 local Rus = {
   AppTitle         = "Именованные папки";
   BtnCancel        = "Отмена";
-  BtnOK            = "Ok";
+  BtnOK            = "OK";
   BtnYesNo         = "&Да;&Нет";
   ConfirmCaption   = "Подтверждение";
   EDialogCaption   = "Именованная папка";
@@ -52,7 +51,6 @@ local Rus = {
   GetPanelDirFail  = "Неудача получения данных папки панели";
   MenuBottom       = "Ins, Del, F4, Ctrl+L, Enter";
   OverwriteQuery   = "Алиас \"%s\" уже используется. Перезаписать?";
---PluginNotFound   = "Плагин не найден.";
   RemoveQuery      = "Удалить именованную папку '%s'\n%s ?";
 }
 
@@ -74,9 +72,9 @@ local function GetPluginTitle(PluginId)
   end
 end
 
-local ExpandEnv = not osWindows and win.ExpandEnv or -- luacheck: ignore
+local ExpandEnv = win.ExpandEnv or -- luacheck: ignore
   function(s)
-    return (s:gsub("%%(.-)%%", win.GetEnv))
+    return (s:gsub("%%([^\\]-)%%", win.GetEnv))
   end
 
 local function LoadEntries()
@@ -124,21 +122,21 @@ local function DoMenu(readonly, entries, selindex, alias)
   end
 
   local props = {
-      Flags       = F.FMENU_SHOWAMPERSAND + F.FMENU_WRAPMODE;
-      Title       = Msg.AppTitle;
-      Bottom      = readonly and "" or Msg.MenuBottom;
-      HelpTopic   = "<"..ThisDir..">Menu";
-      SelectIndex = selindex;
-    }
+    Flags       = bit64.bor(F.FMENU_SHOWAMPERSAND, F.FMENU_WRAPMODE);
+    Title       = Msg.AppTitle;
+    Bottom      = readonly and "" or Msg.MenuBottom;
+    HelpTopic   = "<"..ThisDir..">Menu";
+    SelectIndex = selindex;
+  }
 
   local brkeys = not readonly and {
-      { BreakKey = "Ins";     Op = OpInsert;  },
-      { BreakKey = "Del";     Op = OpDelete;  },
-      { BreakKey = "F4";      Op = OpEdit;    },
-      { BreakKey = "CtrlL";   Op = OpShowDir; },
-    }
+    { BreakKey = "Ins";     Op = OpInsert;  },
+    { BreakKey = "Del";     Op = OpDelete;  },
+    { BreakKey = "F4";      Op = OpEdit;    },
+    { BreakKey = "CtrlL";   Op = OpShowDir; },
+  }
 
-  local item, pos = far.Menu(props, menuitems, brkeys)
+  local item, pos = far.Menu(props, menuitems, brkeys or nil)
   local Op = item and (item.Op or OpSetDir)
   local entry = menuitems[pos] and menuitems[pos].entry
   return Op, entry, pos
@@ -146,7 +144,7 @@ end
 
 local function EditEntry(aEntry)
   local sd = require "far2.simpledialog"
-  local OldAliasLower = aEntry and aEntry.alias:lower()
+  local alias_edited = aEntry and aEntry.alias:lower()
 
   if not aEntry then -- inserting a new record
     local dir = panel.GetPanelDirectory(nil, 1)
@@ -190,36 +188,39 @@ local function EditEntry(aEntry)
   local Entries
   local function insert_item(out)
     Entries = Entries or LoadEntries()
-    out.alias = out.alias:gsub("^%s*(.-)%s*$", "%1") -- trim user's input
-    local NewAliasLower = out.alias:lower()
-    local this_index, other_index
+    out.alias = out.alias:match("^%s*(.-)%s*$") -- trim user's input
+    local alias_out = out.alias:lower()
+    local idx_edited, idx_out
 
     for i,v in ipairs(Entries) do
-      local Cur = v.alias:lower()
-      if Cur == OldAliasLower then this_index  = i end
-      if Cur == NewAliasLower then other_index = i end
+      local name = v.alias:lower()
+      if name == alias_edited then idx_edited = i end
+      if name == alias_out then idx_out = i end
     end
-    if other_index and other_index ~= this_index then
-      local text = Msg.OverwriteQuery:format(Entries[other_index].alias)
+
+    if idx_out and idx_out ~= idx_edited then
+      local text = Msg.OverwriteQuery:format(Entries[idx_out].alias)
       if 1 ~= far.Message(text, Msg.AppTitle, Msg.BtnYesNo, "w") then
         return false
       end
     end
 
     local entry = {
-        File     = out.File;
-        Param    = out.Param;
-        PluginId = aEntry.PluginId;
-        alias    = out.alias;
-        path     = out.path;
-      }
+      File     = out.File;
+      Param    = out.Param;
+      PluginId = aEntry.PluginId;
+      alias    = out.alias;
+      path     = out.path;
+    }
 
-    if this_index then Entries[this_index] = entry
-    else table.insert(Entries, entry)
+    if idx_edited then
+      Entries[idx_edited] = entry
+    else
+      table.insert(Entries, entry)
     end
 
-    if other_index and other_index ~= this_index then
-      table.remove(Entries, other_index)
+    if idx_out and idx_out ~= idx_edited then
+      table.remove(Entries, idx_out)
     end
 
     SaveEntries(Entries)
@@ -254,7 +255,6 @@ local function RemoveEntry(entry)
         if v.alias == entry.alias then
           table.remove(entries, i)
           SaveEntries(entries)
-          break
         end
       end
     end
@@ -263,7 +263,7 @@ end
 
 local function SetPanelDir(entry)
   local dir = {
-    File     = entry.File;
+    File     = entry.File and ExpandEnv(entry.File);
     Param    = entry.Param;
     PluginId = entry.PluginId;
     Name     = ExpandEnv(entry.path);
@@ -296,6 +296,7 @@ local function Main(text)
 
   while true do
     local Op, entry
+    position = position and math.min(position, #entries)
     Op, entry, position = DoMenu(use_filter, entries, position, alias)
     alias = nil
 
