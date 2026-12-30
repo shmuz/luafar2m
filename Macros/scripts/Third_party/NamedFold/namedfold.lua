@@ -31,7 +31,6 @@ local Eng = {
   EDialogTitle     = "&Title:";
   EmptyFields      = "Empty fields are not allowed";
   GetPanelDirFail  = "Failed to get panel directory data";
-  MenuBottom       = "Ins, Del, F4, Ctrl+L, Enter";
   OverwriteQuery   = "The alias \"%s\" is already in use. Overwrite?";
   RemoveQuery      = "Remove named folder '%s'\n%s ?";
 }
@@ -49,7 +48,6 @@ local Rus = {
   EDialogTitle     = "&Заголовок:";
   EmptyFields      = "Пустые поля не разрешены";
   GetPanelDirFail  = "Неудача получения данных папки панели";
-  MenuBottom       = "Ins, Del, F4, Ctrl+L, Enter";
   OverwriteQuery   = "Алиас \"%s\" уже используется. Перезаписать?";
   RemoveQuery      = "Удалить именованную папку '%s'\n%s ?";
 }
@@ -124,19 +122,22 @@ local function DoMenu(readonly, entries, selindex, alias)
   local props = {
     Flags       = bit64.bor(F.FMENU_SHOWAMPERSAND, F.FMENU_WRAPMODE);
     Title       = Msg.AppTitle;
-    Bottom      = readonly and "" or Msg.MenuBottom;
+    Bottom      = readonly and "Ctrl+L, Enter" or "Ins, Del, F4, Ctrl+L, Enter";
     HelpTopic   = "<"..ThisDir..">Menu";
     SelectIndex = selindex;
   }
 
-  local brkeys = not readonly and {
-    { BreakKey = "Ins";     Op = OpInsert;  },
-    { BreakKey = "Del";     Op = OpDelete;  },
-    { BreakKey = "F4";      Op = OpEdit;    },
-    { BreakKey = "CtrlL";   Op = OpShowDir; },
-  }
+  local brkeys = readonly and
+    { { BreakKey = "CtrlL";   Op = OpShowDir; }
+    }
+  or
+    { { BreakKey = "Ins";     Op = OpInsert;  },
+      { BreakKey = "Del";     Op = OpDelete;  },
+      { BreakKey = "F4";      Op = OpEdit;    },
+      { BreakKey = "CtrlL";   Op = OpShowDir; }
+    }
 
-  local item, pos = far.Menu(props, menuitems, brkeys or nil)
+  local item, pos = far.Menu(props, menuitems, brkeys)
   local Op = item and (item.Op or OpSetDir)
   local entry = menuitems[pos] and menuitems[pos].entry
   return Op, entry, pos
@@ -255,6 +256,7 @@ local function RemoveEntry(entry)
         if v.alias == entry.alias then
           table.remove(entries, i)
           SaveEntries(entries)
+          break
         end
       end
     end
