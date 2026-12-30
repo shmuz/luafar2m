@@ -10,7 +10,7 @@ local MacroKey = "CtrlD"
 
 local osWindows = package.config:sub(1,1) == "\\"
 local F = far.Flags
-local OpInsert, OpDelete, OpEdit, OpShowDir = 1,2,3,4
+local OpInsert, OpDelete, OpEdit, OpShowDir, OpSetDir = 1,2,3,4,5
 local FarManId = osWindows and ("\0"):rep(16) or 0
 local ThisDir = (...):match(osWindows and ".+\\" or ".+/")
 local Msg
@@ -33,7 +33,7 @@ local Eng = {
   GetPanelDirFail  = "Failed to get panel directory data";
   MenuBottom       = "Ins, Del, F4, Ctrl+L, Enter";
   OverwriteQuery   = "The alias \"%s\" is already in use. Overwrite?";
-  PluginNotFound   = "Plugin not found.";
+--PluginNotFound   = "Plugin not found.";
   RemoveQuery      = "Remove named folder '%s'\n%s ?";
 }
 
@@ -52,7 +52,7 @@ local Rus = {
   GetPanelDirFail  = "Неудача получения данных папки панели";
   MenuBottom       = "Ins, Del, F4, Ctrl+L, Enter";
   OverwriteQuery   = "Алиас \"%s\" уже используется. Перезаписать?";
-  PluginNotFound   = "Плагин не найден.";
+--PluginNotFound   = "Плагин не найден.";
   RemoveQuery      = "Удалить именованную папку '%s'\n%s ?";
 }
 
@@ -61,7 +61,7 @@ local function ErrorMsg(str)
 end
 
 local function ExtractFileName(path)
-  return path:match(osWindows and "([^\\]+)\\?$" or "([^/]+)/?$")
+  return path:match(osWindows and "([^\\]+)\\?$" or "([^/]+)/?$") or ""
 end
 
 local function GetPluginTitle(PluginId)
@@ -99,24 +99,7 @@ local function Filter(items, pattern)
   return ent
 end
 
-local function DoMenu(pattern, selindex, alias)
-  local use_filter = pattern
-  local all_entries = LoadEntries()
-
-  local entries = all_entries
-  if use_filter then
-    local filtered = Filter(all_entries, pattern)
-    local num = #filtered
-    if num == 1 then
-      local item = { entry=filtered[1] }
-      return item, 1, item
-    elseif num == 0 or num == #all_entries then
-      use_filter = false
-    else
-      entries = filtered
-    end
-  end
-
+local function DoMenu(readonly, entries, selindex, alias)
   local space = 0 -- calculate max width alias
   for _, v in ipairs(entries) do space = math.max(space, v.alias:len()) end
 
@@ -127,7 +110,9 @@ local function DoMenu(pattern, selindex, alias)
         or v.alias
     table.insert(menuitems, {text=text; entry=v})
   end
-  table.sort(menuitems, function(a,b) return a.entry.alias:lower() < b.entry.alias:lower(); end)
+
+  table.sort(menuitems, function(a,b)
+    return win.CompareString(a.entry.alias, b.entry.alias, nil, "c") < 0; end)
 
   if alias then
     for i,v in ipairs(menuitems) do
@@ -139,14 +124,14 @@ local function DoMenu(pattern, selindex, alias)
   end
 
   local props = {
-      Flags       = F.FMENU_AUTOHIGHLIGHT + F.FMENU_WRAPMODE;
+      Flags       = F.FMENU_SHOWAMPERSAND + F.FMENU_WRAPMODE;
       Title       = Msg.AppTitle;
-      Bottom      = use_filter and "" or Msg.MenuBottom;
+      Bottom      = readonly and "" or Msg.MenuBottom;
       HelpTopic   = "<"..ThisDir..">Menu";
       SelectIndex = selindex;
     }
 
-  local brkeys = not use_filter and {
+  local brkeys = not readonly and {
       { BreakKey = "Ins";     Op = OpInsert;  },
       { BreakKey = "Del";     Op = OpDelete;  },
       { BreakKey = "F4";      Op = OpEdit;    },
@@ -154,7 +139,9 @@ local function DoMenu(pattern, selindex, alias)
     }
 
   local item, pos = far.Menu(props, menuitems, brkeys)
-  return item, pos, menuitems[pos]
+  local Op = item and (item.Op or OpSetDir)
+  local entry = menuitems[pos] and menuitems[pos].entry
+  return Op, entry, pos
 end
 
 local function EditEntry(aEntry)
@@ -177,6 +164,7 @@ local function EditEntry(aEntry)
     end
   end
 
+  local IsPlugin = aEntry.PluginId and aEntry.PluginId ~= FarManId
   local Items = {
     guid="8B0EE808-C5E3-44D8-9429-AAFD8FA04067";
     help=function() far.ShowHelp(ThisDir, "Edit", F.FHELP_CUSTOMPATH) end;
@@ -188,7 +176,7 @@ local function EditEntry(aEntry)
   AddItem {tp="edit"; text=aEntry.alias; name="alias"}
   AddItem {tp="text"; text=Msg.EDialogPath}
   AddItem {tp="edit"; text=aEntry.path; name="path"}
-  if aEntry.PluginId and aEntry.PluginId ~= FarManId then
+  if IsPlugin then
     AddItem {tp="sep";  text=GetPluginTitle(aEntry.PluginId) }
     AddItem {tp="text"; text=Msg.EDialogFile}
     AddItem {tp="edit"; text=aEntry.File; name="File"}
@@ -241,7 +229,7 @@ local function EditEntry(aEntry)
   local NewAlias
   Items.proc = function(hDlg, msg, par1, par2)
     if msg == F.DN_CLOSE then
-      if par2.alias:match("%S") == nil then
+      if par2.alias:match("%S") == nil or (not IsPlugin and par2.path:match("%S") == nil) then
         ErrorMsg(Msg.EmptyFields)
         return 0 -- don't close
       end
@@ -286,31 +274,51 @@ end
 local function Main(text)
   Msg = win.GetEnv("FARLANG") == "Russian" and Rus or Eng
 
+  local use_filter = (text and text ~= "")
+  local entries = LoadEntries()
+
+  if use_filter then
+    local filtered = Filter(entries, text)
+    local num = #filtered
+    if num == 1 then
+      SetPanelDir(filtered[1])
+      return
+    elseif num == 0 or num == #entries then
+      use_filter = false
+    else
+      entries = filtered
+    end
+  end
+
   -- The values for handling position in the menu during multiple Menu() calls.
   -- 'alias' has higher priority than 'position'.
   local position, alias
 
   while true do
-    local item, pos, positem = DoMenu(text, position, alias)
-    if item == nil then break end
+    local Op, entry
+    Op, entry, position = DoMenu(use_filter, entries, position, alias)
+    alias = nil
 
-    position, alias = pos, nil
-
-    if item.Op == OpInsert then
+    if not Op then
+      break
+    elseif Op == OpInsert then
       alias = EditEntry(nil)
-    elseif positem then
-      local entry = positem.entry
-      if item.Op == nil then
+    elseif entry then
+      if Op == OpSetDir then
         SetPanelDir(entry)
         break
-      elseif item.Op == OpDelete then
+      elseif Op == OpDelete then
         RemoveEntry(entry)
-      elseif item.Op == OpEdit then
+      elseif Op == OpEdit then
         alias = EditEntry(entry)
-      elseif item.Op == OpShowDir then
+      elseif Op == OpShowDir then
         bShowDir = not bShowDir
         mf.msave(dbKey, dbShowDir, bShowDir)
       end
+    end
+
+    if not use_filter then
+      entries = LoadEntries()
     end
   end
 end
