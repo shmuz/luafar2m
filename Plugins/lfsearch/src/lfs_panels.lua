@@ -1084,8 +1084,9 @@ local function Replace_CreateOutputFile (fullname, numlines, codepage, bom, user
   if tmpname ~= nil then
     if numlines <= 0 then
       fOut = win.OpenFile(tmpname, "w")
-      if fOut and bom then
-        if not fOut:write(bom) then
+      if fOut then
+        win.chmod(tmpname, 0x180) -- 0600 while writing
+        if bom and not fOut:write(bom) then
           fOut:close()
           win.DeleteFile(tmpname)
           return nil
@@ -1096,6 +1097,7 @@ local function Replace_CreateOutputFile (fullname, numlines, codepage, bom, user
       if fIn then
         fOut = win.OpenFile(tmpname, "w")
         if fOut then
+          win.chmod(tmpname, 0x180) -- 0600 while writing
           local ok = true
           if bom then
             fIn:seek("set", #bom)
@@ -1402,6 +1404,10 @@ local function Replace_ProcessFile(cdata, fdata, ExtendedName, fp)
         ErrorMsg(M.MErrorCreateOutputFile .. "\n" .. fullname)
       end
     else
+      local st = win.stat(ExtendedName)
+      local origMode = st and tonumber(band(st.mode, 0x1FF)) -- 0777
+      local okChmod = origMode and win.chmod(tmpname, origMode)
+
       local bakname
       local okMoveOrig = false
       if cdata.bMakeBackupCopy then
@@ -1417,15 +1423,22 @@ local function Replace_ProcessFile(cdata, fdata, ExtendedName, fp)
           end
         end
       else
-        win.SetFileAttr(ExtendedName, "")
         okMoveOrig = win.DeleteFile(ExtendedName)
-        if not okMoveOrig then
-          win.SetFileAttr(ExtendedName, fdata.FileAttributes)
+        if not okMoveOrig and fdata.FileAttributes:find("r") then
+          win.SetFileAttr(ExtendedName, "")
+          okMoveOrig = win.DeleteFile(ExtendedName)
+          if not okMoveOrig then
+            if not (origMode and win.chmod(ExtendedName, origMode)) then
+              win.SetFileAttr(ExtendedName, fdata.FileAttributes)
+            end
+          end
         end
       end
 
       if okMoveOrig and win.RenameFile(tmpname, ExtendedName) then
-        win.SetFileAttr(ExtendedName, fdata.FileAttributes)
+        if not okChmod then
+          win.SetFileAttr(ExtendedName, fdata.FileAttributes)
+        end
         cdata.nFilesModified = cdata.nFilesModified + 1
         cdata.nRepsTotal = cdata.nRepsTotal + nReps
       else

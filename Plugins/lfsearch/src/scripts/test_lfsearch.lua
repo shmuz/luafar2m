@@ -1542,6 +1542,45 @@ local function test_panel_encodings (lib)
   end
 end
 
+local function test_replace_permissions()
+  local dir = join(TestDir, "perm_test")
+  CreateTree(dir)
+  PrAssert(panel.SetPanelDirectory(nil, 1, dir))
+
+  local cases = {
+    { "exec.sh",    0x1ED }, -- 0755
+    { "priv.key",   0x180 }, -- 0600
+    { "grp.cfg",    0x1A0 }, -- 0640
+    { "shared.txt", 0x1B4 }, -- 0664
+  }
+
+  for _, bBak in ipairs { false, true } do
+    for _, c in ipairs(cases) do
+      local path = join(dir, c[1])
+      AddFile(dir, c[1], "foo\n")
+      PrAssert(win.chmod(path, c[2]))
+    end
+    local dt = {
+      sFileMask       = "*|*.bak",
+      sSearchArea     = "OnlyCurrFolder",
+      sRegexLib       = "far",
+      sSearchPat      = "foo",
+      sReplacePat     = "bar",
+      bMakeBackupCopy = bBak,
+    }
+    lfsearch.ReplaceFromPanel(dt)
+    for _, c in ipairs(cases) do
+      local path = join(dir, c[1])
+      PrAssert(ReadFile(path) == "bar\n")
+      local st = win.stat(path)
+      PrAssert(st and (st.mode % 0x200) == c[2])
+    end
+  end
+
+  panel.SetPanelDirectory(nil, 1, TestDir)
+  RemoveTree(dir)
+end
+
 function selftest.test_panels_search_replace (lib_list)
   assert(type(lfsearch) == "table")
   CreateTree()
@@ -1554,6 +1593,9 @@ function selftest.test_panels_search_replace (lib_list)
     end
   end
   test_dir_filter()
+  if not OS_WIN then
+    test_replace_permissions()
+  end
   panel.SetPanelDirectory(nil, 1, CurDir)
   RemoveTree()
 end
