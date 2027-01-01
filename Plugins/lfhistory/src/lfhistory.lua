@@ -555,7 +555,7 @@ local function get_history (aConfig, aData)
     if v.PluginId and v.PluginId ~= 0 then
       local title = PlugTitlesCache[v.PluginId]
       if not title then
-        local plug = far.FindPlugin("PFM_SYSID", v.PluginId)
+        local plug = far.FindPlugin("PFM_GUID", v.PluginId)
         local info = plug and far.GetPluginInformation(plug)
         title = info and info.GInfo.Title or ("{%08X}"):format(v.PluginId)
         PlugTitlesCache[v.PluginId] = title

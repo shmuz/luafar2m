@@ -28,7 +28,7 @@ local function Backup(dir_target, name)
   if attr and attr:find("d") then
     local source = win.JoinPath(Dir_source, "*")
     local target = win.JoinPath(dir_target, name)
-    if far.FindPlugin("PFM_SYSID", ArcLite) then
+    if far.FindPlugin("PFM_GUID", ArcLite) then
       local ret = Plugin.SyncCall(ArcLite, "c", target, source)
       if not ret then
         ErrMsg(dir_target, "ArcLite backup failed")

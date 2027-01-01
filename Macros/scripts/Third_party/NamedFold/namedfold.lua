@@ -61,7 +61,7 @@ local function ExtractFileName(path)
 end
 
 local function GetPluginTitle(PluginId)
-  local hnd = far.FindPlugin(osWindows and "PFM_GUID" or "PFM_SYSID", PluginId)
+  local hnd = far.FindPlugin("PFM_GUID", PluginId)
   if hnd then
     local info = far.GetPluginInformation(hnd)
     return info.GInfo.Title
